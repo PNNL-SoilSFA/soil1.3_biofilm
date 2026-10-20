@@ -24,13 +24,14 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     try:
-        from experiment_analysis import BiofilmInputError, discover_experiment_1_3_2_replicate, process_raw_experiment, resolve_reviewer_output_directory
+        from experiment_analysis import BiofilmInputError, discover_experiment_1_3_2_replicate, process_raw_experiment, resolve_reviewer_output_directory, validate_output_location
     except ModuleNotFoundError as exc:
         print(f"Missing analysis dependency ({exc.name}). Run 'uv sync' first.", file=sys.stderr)
         return 3
 
     try:
         output = resolve_reviewer_output_directory(args.output_dir, experiment="experiment_1.3.2", run_id=args.run_id)
+        validate_output_location(output, args.data_dir)
         raw_directory = discover_experiment_1_3_2_replicate(args.data_dir)
         records = process_raw_experiment(raw_directory, output, replicate="rep7")
         print(f"Experiment 1.3.2 complete: {len(records)} raw samples written to {output}")

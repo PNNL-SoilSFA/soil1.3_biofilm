@@ -31,3 +31,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 py-modules = ["experiment_analysis", "run_experiment_1_3_1", "run_experiment_1_3_2"]
+
+[tool.setuptools.data-files]
+"share/biofilm" = ["experiment_1.3.1_metadata.csv"]

@@ -8,12 +8,14 @@ runners. It discovers the files included in the published data download.
 from __future__ import annotations
 
 import csv
+import json
 import pickle
 import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Collection, Iterable, Sequence
+from importlib.metadata import distribution
+from typing import Callable, Collection, Iterable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -24,6 +26,11 @@ import tifffile
 SPECIES = ("Variovorax", "Sphingopyxis", "Rhodococcus")
 SUBSTRATE_NAMES = {
     "Nag": "N-acetylglucosamine",
+    "Chito5": "Chitopentose",
+    "Chitin": "Chitin",
+}
+SUBSTRATE_NAMES_WITH_OUTLIERS = {
+    "Nag": "NAG",
     "Chito5": "Chitopentose",
     "Chitin": "Chitin",
 }
@@ -122,6 +129,7 @@ def discover_raw_samples(
     if not data_directory.is_dir():
         raise BiofilmInputError(f"Data directory does not exist: {data_directory}")
     discovered = []
+    sample_keys = set()
     layouts: set[str] = set()
     for mask_file in sorted(data_directory.rglob("*")):
         if not mask_file.is_file():
@@ -138,7 +146,20 @@ def discover_raw_samples(
         if acquisition_name in excluded_acquisition_names:
             continue
         layouts.add(_sample_layout(mask_file, sample_id=sample_id, substrate=substrate))
-        time_hours, include_without_outlier = (metadata or {}).get((replicate, sample_id, substrate), (float("nan"), True))
+        metadata_key = (replicate, sample_id, substrate)
+        if metadata_key in sample_keys:
+            raise BiofilmInputError(f"Duplicate mask for {replicate}/{sample_id}_{substrate}: {mask_file}")
+        sample_keys.add(metadata_key)
+        if metadata is None:
+            time_hours, include_without_outlier = float("nan"), True
+        else:
+            try:
+                time_hours, include_without_outlier = metadata[metadata_key]
+            except KeyError as exc:
+                raise BiofilmInputError(
+                    "No Experiment 1.3.1 metadata assignment for discovered sample "
+                    f"{replicate}/{sample_id}_{substrate}."
+                ) from exc
         base_name = f"{sample_id}_{substrate}_1"
         file_index = {
             path.name.lower(): path
@@ -164,15 +185,39 @@ def discover_raw_samples(
         raise BiofilmInputError(
             f"Mixed raw-data layouts found under {data_directory}: {', '.join(sorted(layouts))}."
         )
+    if metadata is not None:
+        expected = {
+            (sample_id, substrate)
+            for metadata_replicate, sample_id, substrate in metadata
+            if metadata_replicate == replicate
+            and f"{sample_id}_{substrate}" not in excluded_acquisition_names
+        }
+        observed = {
+            (record.sample_id, record.substrate)
+            for record, *_ in discovered
+        }
+        missing = sorted(expected - observed)
+        if missing:
+            formatted = ", ".join(f"{sample_id}_{substrate}" for sample_id, substrate in missing)
+            raise BiofilmInputError(
+                f"Missing expected Experiment 1.3.1 mask(s) for {replicate} under "
+                f"{data_directory}: {formatted}."
+            )
     return discovered
 
 
 def load_experiment_1_3_1_metadata() -> dict[tuple[str, str, str], tuple[float, bool]]:
     """Load the fixed sample/time/outlier assignments for Experiment 1.3.1."""
     metadata_file = Path(__file__).with_name("experiment_1.3.1_metadata.csv")
+    if not metadata_file.is_file():
+        installed = distribution("biofilm")
+        candidates = [item for item in installed.files or () if item.name == metadata_file.name]
+        if len(candidates) != 1:
+            raise BiofilmInputError("Installed Experiment 1.3.1 metadata CSV is missing or ambiguous.")
+        metadata_file = Path(installed.locate_file(candidates[0]))
     with metadata_file.open(newline="", encoding="utf-8") as handle:
         return {
-            (row["replicate"], row["sample_id"], row["substrate"]): (float(row["time_hours"]), row["include_without_outlier"].lower() == "true")
+            (row["replicate"], row["sample_id"], row["substrate"]): (int(row["time_hours"]), row["include_without_outlier"].lower() == "true")
             for row in csv.DictReader(handle)
         }
 
@@ -283,6 +328,7 @@ def process_raw_experiment(
     minimum_thresholds: Sequence[int] = (32, 48, 128),
     sharpening_threshold: float = 0.01,
     excluded_acquisition_names: Collection[str] = (),
+    progress: Callable[[str], None] | None = None,
 ) -> list[SampleRecord]:
     """Execute the non-interactive core of ``RawImageProcessing.py``.
 
@@ -298,10 +344,13 @@ def process_raw_experiment(
         patch_number=patch_number,
         excluded_acquisition_names=excluded_acquisition_names,
     )
+    validate_raw_dimensions(raw_records, horizontal_margin=horizontal_margin, vertical_margin=vertical_margin)
     output_directory = output_directory.expanduser().resolve()
+    validate_output_location(output_directory, raw_directory)
     output_directory.mkdir(parents=True, exist_ok=True)
     processed_records: list[SampleRecord] = []
-    for record, rfp_tiles, gfp_tiles, dapi_tiles in raw_records:
+    total_records = len(raw_records)
+    for record_index, (record, rfp_tiles, gfp_tiles, dapi_tiles) in enumerate(raw_records, start=1):
         if not record.mask_file.is_file():
             raise BiofilmInputError(f"Missing mask for {record.sample_id}: {record.mask_file}")
         raw_mask = np.asarray(io.imread(record.mask_file))
@@ -311,7 +360,11 @@ def process_raw_experiment(
         channels: list[np.ndarray] = []
         sharp_channels: list[np.ndarray] = []
         base_name = f"{record.sample_id}_{record.substrate}_1"
+        if progress is not None:
+            progress(f"[{record.replicate} {record_index}/{total_records}] Processing {base_name}")
         for channel_index, (channel_name, tiles) in enumerate(zip(("w4SD RFP", "w3SD GFP", "w2SD DAPI"), (rfp_tiles, gfp_tiles, dapi_tiles), strict=True)):
+            if progress is not None:
+                progress(f"[{record.replicate} {record_index}/{total_records}]   {channel_name}")
             projected = np.max(_stitch_z_stacks(tiles, horizontal_margin=horizontal_margin, vertical_margin=vertical_margin), axis=0)
             if projected.shape != mask.shape:
                 raise BiofilmInputError(f"Stitched image and mask dimensions differ for {record.sample_id}.")
@@ -345,7 +398,56 @@ def process_raw_experiment(
                 include_without_outlier=record.include_without_outlier,
             )
         )
+        if progress is not None:
+            progress(f"[{record.replicate} {record_index}/{total_records}] Completed {base_name}")
     return processed_records
+
+
+def validate_output_location(output: Path, data: Path) -> None:
+    """Keep generated products outside the supplied download."""
+    if output.resolve().is_relative_to(data.expanduser().resolve()):
+        raise BiofilmInputError("Output directory must be outside the downloaded data directory.")
+
+
+def write_run_manifest(output: Path, *, experiment: str, parameters: dict, status: str) -> None:
+    """Retain scientific settings, including an explicit null for unseeded runs."""
+    output.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "experiment": experiment,
+        "status": status,
+        "parameters": {key: str(value.expanduser().resolve()) if isinstance(value, Path) else value
+                       for key, value in parameters.items()},
+        "random_generator": "numpy.random.default_rng (PCG64)" if experiment == "1.3.1" else None,
+        "numpy_version": np.__version__,
+        "updated_at": datetime.now().astimezone().isoformat(),
+    }
+    (output / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
+def validate_raw_dimensions(raw_records, *, horizontal_margin: int = 233, vertical_margin: int = 0,
+                            minimum_width: int = 0) -> None:
+    """Read TIFF headers for every channel before writing partial products."""
+    def shape(path):
+        try:
+            with tifffile.TiffFile(path) as image:
+                return image.series[0].shape
+        except (OSError, ValueError, IndexError) as exc:
+            raise BiofilmInputError(f"Cannot read TIFF header: {path}: {exc}") from exc
+
+    for record, *channels in raw_records:
+        mask_shape = shape(record.mask_file)
+        if len(mask_shape) != 2:
+            raise BiofilmInputError(f"Mask must be two-dimensional: {record.mask_file}")
+        for tiles in channels:
+            shapes = [shape(tile) for tile in tiles]
+            if any(len(item) != 3 for item in shapes) or len(set(shapes)) != 1:
+                raise BiofilmInputError(f"Expected matching three-dimensional stacks: {record.mask_file}")
+            _, height, width = shapes[0]
+            expected = (2 * (height - vertical_margin), 4 * width - 3 * horizontal_margin)
+            if width <= horizontal_margin or height <= vertical_margin or expected != mask_shape:
+                raise BiofilmInputError(f"Stitched image and mask dimensions differ: {record.mask_file}; expected {expected}, found {mask_shape}.")
+        if mask_shape[1] < minimum_width:
+            raise BiofilmInputError(f"Image width must be at least {minimum_width} for requested windows: {record.mask_file}")
 
 
 def _plotting():
@@ -402,12 +504,18 @@ def _load_arrays(record: SampleRecord) -> tuple[np.ndarray, np.ndarray]:
     return (mask == 0).astype(np.uint8), rgb
 
 
-def _identity(record: SampleRecord) -> dict[str, object]:
-    return {
+def _identity(
+    record: SampleRecord,
+    *,
+    substrate_names: Mapping[str, str] | None = None,
+) -> dict[str, object]:
+    names = SUBSTRATE_NAMES if substrate_names is None else substrate_names
+    identity: dict[str, object] = {
         "Rep": record.replicate,
-        "Growth Substrate": SUBSTRATE_NAMES.get(record.substrate, record.substrate),
+        "Growth Substrate": names.get(record.substrate, record.substrate),
         "Time": record.time_hours,
     }
+    return identity
 
 
 def _sliding_sum(image: np.ndarray, window_size: int) -> np.ndarray:
@@ -425,7 +533,14 @@ def _density(values: np.ndarray) -> np.ndarray:
     return np.divide(values, totals, out=np.full_like(values, np.nan, dtype=float), where=totals != 0)
 
 
-def temporal_tables(records: Iterable[SampleRecord], *, pixel_area: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+def temporal_tables(
+    records: Iterable[SampleRecord],
+    *,
+    pixel_area: float,
+    substrate_names: Mapping[str, str] | None = None,
+    sample_column_in_density: bool = False,
+    sample_column_in_volume: bool = False,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return population-density and volume tables for discovered image records."""
     density_rows: list[dict[str, object]] = []
     volume_rows: list[dict[str, object]] = []
@@ -433,7 +548,7 @@ def temporal_tables(records: Iterable[SampleRecord], *, pixel_area: float) -> tu
         mask, rgb = _load_arrays(record)
         volumes = rgb.sum(axis=(0, 1)) * pixel_area
         total = volumes.sum()
-        identity = _identity(record)
+        identity = _identity(record, substrate_names=substrate_names)
         volume_rows.append({**identity, **dict(zip(SPECIES, volumes)), "Volume": mask.sum() * pixel_area})
         density_rows.append(
             {
@@ -447,11 +562,22 @@ def temporal_tables(records: Iterable[SampleRecord], *, pixel_area: float) -> tu
     volume["Total"] = volume[list(SPECIES)].sum(axis=1)
     for species in SPECIES:
         volume[f"{species} / Volume"] = volume[species] / volume["Volume"]
+    if sample_column_in_volume:
+        volume["Sample"] = volume["Growth Substrate"] + "_" + volume["Rep"]
+    if sample_column_in_density:
+        density["Sample"] = density["Growth Substrate"] + "_" + density["Rep"]
     return density, volume
 
 
 def random_spatial_table(
-    records: Iterable[SampleRecord], *, pixel_area: float, pixel_size: float, window_size: int, trials: int, seed: int | None
+    records: Iterable[SampleRecord],
+    *,
+    pixel_area: float,
+    pixel_size: float,
+    window_size: int,
+    trials: int,
+    seed: int | None,
+    substrate_names: Mapping[str, str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Produce Experiment 1.3.1's randomly sampled spatial volume and density data."""
     rng = np.random.default_rng(seed)
@@ -464,18 +590,34 @@ def random_spatial_table(
         population_density = _density(_sliding_sum(rgb, window_size))
         sample_count = len(mask_volume) // window_size
         if sample_count == 0:
-            raise BiofilmInputError(f"No non-overlapping sampling positions for {record.sample_id}.")
+            raise BiofilmInputError(f"No sampling positions for the requested window count for {record.sample_id}.")
         for trial in range(trials):
             for position in rng.choice(len(mask_volume), size=sample_count, replace=False):
-                identity = _identity(record)
+                identity = _identity(record, substrate_names=substrate_names)
                 common = {**identity, "Radius": position * pixel_size, "Volume": mask_volume[position], "window_position": position, "Trial": trial}
                 volume_rows.append({**common, **dict(zip(SPECIES, population_volume[position]))})
                 density_rows.append({**common, **dict(zip(SPECIES, population_density[position]))})
-    return pd.DataFrame(volume_rows), pd.DataFrame(density_rows)
+    identity_columns = ["Rep", "Growth Substrate", "Time"]
+    spatial_columns = [*identity_columns, *SPECIES, "Radius", "Volume", "window_position", "Trial"]
+    volume = pd.DataFrame(volume_rows).reindex(columns=spatial_columns)
+    density = pd.DataFrame(density_rows).reindex(columns=spatial_columns)
+    volume["Relative Volume"] = volume["Volume"] / volume["Volume"].max()
+    for species in SPECIES:
+        ratio_name = f"{species}/ Volume" if species == "Rhodococcus" else f"{species} / Volume"
+        volume[ratio_name] = volume[species] / volume["Volume"]
+    volume["Total"] = volume[list(SPECIES)].sum(axis=1)
+    volume["Total / Volume"] = volume["Total"] / volume["Volume"]
+    density["Relative Volume"] = density["Volume"] / density["Volume"].max()
+    return volume, density
 
 
 def full_spatial_tables(
-    records: Iterable[SampleRecord], *, pixel_area: float, pixel_size: float, window_size: int
+    records: Iterable[SampleRecord],
+    *,
+    pixel_area: float,
+    pixel_size: float,
+    window_size: int,
+    substrate_names: Mapping[str, str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Produce Experiment 1.3.1's full spatial and delta tables at legacy step sizes."""
     volume_rows: list[dict[str, object]] = []
@@ -487,21 +629,43 @@ def full_spatial_tables(
         mask_volume = _sliding_sum(mask, window_size) * pixel_area
         population_volume = _sliding_sum(rgb, window_size) * pixel_area
         population_density = _density(_sliding_sum(rgb, window_size))
-        identity = _identity(record)
+        identity = _identity(record, substrate_names=substrate_names)
         for position in range(len(mask_volume)):
             common = {**identity, "Radius": position * pixel_size, "Volume": mask_volume[position]}
             volume_rows.append({**common, **dict(zip(SPECIES, population_volume[position]))})
             density_rows.append({**common, **dict(zip(SPECIES, population_density[position]))})
             for step in (1, 10, 100):
                 if position >= step:
-                    delta_common = {**common, "delta": step, "Volume": mask_volume[position] - mask_volume[position - step]}
+                    delta_common = {
+                        **identity,
+                        "Radius": position * pixel_size,
+                        "Step": step,
+                        "Volume": mask_volume[position] - mask_volume[position - step],
+                    }
                     delta_volume_rows.append({**delta_common, **dict(zip(SPECIES, population_volume[position] - population_volume[position - step]))})
                     delta_density_rows.append({**delta_common, **dict(zip(SPECIES, population_density[position] - population_density[position - step]))})
+    identity_columns = ["Rep", "Growth Substrate", "Time"]
+    species_columns = list(SPECIES)
+    spatial_columns = [*identity_columns, *species_columns, "Radius", "Volume"]
+    volume = pd.DataFrame(volume_rows).reindex(columns=spatial_columns)
+    density = pd.DataFrame(density_rows).reindex(columns=spatial_columns)
+    volume["Relative Volume"] = volume["Volume"] / volume["Volume"].max()
+    for species in SPECIES:
+        ratio_name = f"{species}/ Volume" if species == "Rhodococcus" else f"{species} / Volume"
+        volume[ratio_name] = volume[species] / volume["Volume"]
+    volume["Total"] = volume[species_columns].sum(axis=1)
+    volume["Total / Volume"] = volume["Total"] / volume["Volume"]
+    density["Relative Volume"] = density["Volume"] / density["Volume"].max()
+    delta_columns = [*identity_columns, *species_columns, "Radius", "Step", "Volume"]
+    delta_volume = pd.DataFrame(delta_volume_rows).reindex(columns=delta_columns)
+    delta_density = pd.DataFrame(delta_density_rows).rename(columns={"Growth Substrate": "Nutrient"})
+    delta_density_columns = ["Rep", "Nutrient", "Time", *species_columns, "Radius", "Step", "Volume"]
+    delta_density = delta_density.reindex(columns=delta_density_columns)
     return (
-        pd.DataFrame(volume_rows),
-        pd.DataFrame(density_rows),
-        pd.DataFrame(delta_volume_rows),
-        pd.DataFrame(delta_density_rows),
+        volume,
+        density,
+        delta_volume,
+        delta_density,
     )
 
 

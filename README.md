@@ -12,6 +12,11 @@ uv sync
 
 `RawImageProcessing.py`, `PostAnalysis_spatial_sampling.py`, and `PostAnalysis_with_outlier.py` are notebook exports retained unchanged as the record of the original work. The executable files below use a shared non-interactive implementation of their core processing steps; they do not alter or replace the notebooks.
 
+For the scientist-facing guide to published input names, calculations, output
+files, branch filtering, source discrepancies, and safe cluster-to-local
+transfers, see
+[docs/scientist_workflow_guide.md](docs/scientist_workflow_guide.md).
+
 ### Paper / Experiment 1.3.1 — three-replicate processing and spatial analysis
 
 This paper accepts the path to its unpacked data download, which contains the three conventional `Activity_1.3_rep1`, `Activity_1.3_rep2`, and `Activity_1.3_rep3` directories. Each of these stores acquisition folders below the substrate directory (for example, `Chitin/11.22.21_17`). For each replicate, the command runs the core of `RawImageProcessing.py`, then performs both Experiment 1.3.1 spatial workflows: the random outlier-excluded analysis represented by `PostAnalysis_spatial_sampling.py` and the full, outlier-inclusive analysis represented by `PostAnalysis_with_outlier.py`.
@@ -19,6 +24,11 @@ This paper accepts the path to its unpacked data download, which contains the th
 The published TIFFs use underscore-separated image names, for example `11.22.21_17_Chitin_1_w1SD_BF_stitched_MASK.tif` and `11.22.21_17_Chitin_1_w4SD_RFP_s1.TIF`. macOS `._*` resource-fork sidecars are ignored.
 
 To match `RawImageProcessing.py`, the runner skips the incomplete replicate-3 acquisition `02.09.22_11AM_Chito5`; it writes no raw or downstream record for that acquisition.
+
+The Experiment 1.3.1 runner prints flushed progress messages while it checks
+the input files, processes every included acquisition and fluorescence
+channel, and writes the spatial-analysis outputs. These messages are retained
+in a batch job's standard-output log.
 
 ```bash
 uv run biofilm-experiment-1.3.1 \
@@ -34,22 +44,55 @@ uv run biofilm-experiment-1.3.2 \
   --data-dir /path/to/unpacked/experiment_1.3.2_data
 ```
 
-By default, Experiment 1.3.2 writes to `./results/experiment_1.3.2` and Experiment 1.3.1 writes to `./results/experiment_1.3.1`; `--output-dir` optionally overrides either location. Experiment 1.3.1 writes the processed images beneath `processed/rep1` through `processed/rep3`. It also creates separate `PostAnalysis_spatial_sampling/` and `PostAnalysis_with_outlier/` output directories. Each branch includes `plots/temporal_biomass.png` and `plots/spatial_biomass.png`, which external reviewers can open directly without running a notebook. Its defaults preserve the historical 480-pixel/100-trial sampling analysis and the 500-pixel full spatial analysis.
+By default, each run creates a timestamped child directory beneath
+`./results/experiment_1.3.1/` or `./results/experiment_1.3.2/`. Use
+`--run-id NAME` for a readable child directory or `--output-dir PATH` for an
+exact destination. Experiment 1.3.1 writes raw products beneath
+`processed/rep1` through `processed/rep3` and creates separate
+`PostAnalysis_spatial_sampling/` and `PostAnalysis_with_outlier/` directories.
+Each branch includes `plots/temporal_biomass.png` and
+`plots/spatial_biomass.png`. The default spatial parameters are 480-pixel
+windows and 100 random trials for sampling, and 500-pixel windows for the full
+analysis.
 
-The Experiment 1.3.1 sample/timepoint/outlier assignments are bundled in [experiment_1.3.1_metadata.csv](experiment_1.3.1_metadata.csv), transcribed from the two original post-analysis notebooks. Reviewers do not edit it or create any manifest; both commands need only the downloaded-data directory path. The runners validate missing files, incompatible mask/image sizes, and a mixed Experiment 1.3.2/Experiment 1.3.1 layout before writing results.
+The Experiment 1.3.1 sample/timepoint/outlier assignments are bundled in
+[experiment_1.3.1_metadata.csv](experiment_1.3.1_metadata.csv), transcribed
+from the two original post-analysis notebooks. Reviewers do not edit this
+file. Omit `--seed` for an unseeded draw, or supply a non-negative integer to
+repeat the CLI random-window selection. Experiment 1.3.1 writes
+`run_manifest.json` with the seed (null when unseeded), requested parameters,
+NumPy version, generator, and running/complete status. Keep the manifest with
+the output tables; an unseeded draw cannot be replayed from null alone.
+Required files, mixed layouts, and TIFF header dimensions are checked before
+raw products are written. Pixel-payload failures can still leave partial outputs.
+Both commands reject output directories inside the supplied download.
+
+Complete historical parity is not established: unsigned-mask temporal volume,
+the skipped rep3 acquisition, historical random draws, and omitted statistical
+and figure products remain unresolved. See the
+[independent audit and resolution matrix](docs/parity_audit_2026-10-13.md) and
+[historical product inventory](docs/historical_product_inventory.md).
+
+The rep1/rep7 and rep2/rep3 comparison reports establish filenames and file
+sizes only. TIFF dimensions, z-plane counts, mask dtype/values and pixel
+validity remain unverified for **all four replicates**, not just rep2/rep3.
+The runners check dimensions when executed on real TIFFs; the inventory checks
+do not execute that processing. See the
+[current evidence matrix and next validation steps](docs/reviewer_workflow_parity.md#evidence-available-as-of-2026-10-15).
+
 
 ## Workflow verification
 
-[`ai/reviewer_workflow_parity.md`](ai/reviewer_workflow_parity.md) maps the historical notebook exports to the runner implementation and records the scope of the parity claim. It also documents the temporary synthetic filename/layout checks. Run them after `uv sync` without downloading public data:
+[`docs/reviewer_workflow_parity.md`](docs/reviewer_workflow_parity.md) maps the historical notebook exports to the runner implementation and records the scope and limitations of the parity claim. The existing synthetic filename/layout checks can be run after `uv sync` without downloading public data:
 
 ```bash
 uv run python checks/test_scientific_parity.py
 uv run python checks/test_runner_workflows.py
 ```
 
-See [`checks/README.md`](checks/README.md) for the complete test command list,
+See [`checks/README.md`](checks/README.md) for the complete check command list,
 the temporary input directory trees, and the temporary output locations. See
-[`ai/file_category_provenance.md`](ai/file_category_provenance.md) for the
+[`docs/file_category_provenance.md`](docs/file_category_provenance.md) for the
 origin and role of downloaded versus runner-generated filename categories.
 
 Released under the Creative Commons 0 Public Domain Dedication:
@@ -79,3 +122,22 @@ UNITED STATES DEPARTMENT OF ENERGY<br>
 under Contract DE-AC05-76RL01830<br>
 
 </div>
+
+### Inventory the rep2 and rep3 source directories
+
+Copy `replicate_comparison.sh` to the cluster's `spatial_interactions` directory
+and run `bash replicate_comparison.sh`. It defaults to `Activity_1.3_rep2` and
+`Activity_1.3_rep3`, writing `activity_replicate_comparison_rep2_rep3`.
+For different directory names, pass them explicitly:
+
+```bash
+bash replicate_comparison.sh /path/to/rep2 /path/to/rep3 /path/to/new-comparison
+```
+
+The October 15 inventories confirm substrate-first rep2/rep3 layouts. The
+script now counts mask-bearing acquisition directories at any depth. Existing
+output directories are
+refused, preserving previous inventories. This inventories names and sizes;
+it does not inspect TIFF pixels, dimensions or dtypes.
+
+The [October 15 inventory validation](ai/activity_replicate_comparison/validation_2026-10-15.md) confirms discovery coverage and the missing series-1 tiles in the skipped rep3 sample. TIFF contents and numerical parity remain unverified.

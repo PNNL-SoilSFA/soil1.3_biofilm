@@ -17,6 +17,7 @@ Then run the checks individually:
 
 ```bash
 uv run python checks/layout_discovery.py
+uv run python checks/parity_audit.py
 uv run python checks/test_scientific_parity.py
 uv run python checks/test_runner_workflows.py
 ```
@@ -91,3 +92,15 @@ a deliberate `--output-dir`. Without either option, the runners write to a
 new timestamped child directory under `results/experiment_1.3.1` or
 `results/experiment_1.3.2` relative to the directory where the command is
 run. See the repository README for those commands.
+
+## Independent source audit
+
+`parity_audit.py` executes selected AST functions/calculation statements from
+the preserved exports in an isolated synthetic namespace. It compares all ten
+saved dataframe schemas, ordered values and dtypes (signed-mask fixture), raw
+helpers and all delta steps; it separately records the unsigned-mask conflict.
+Random positions are controlled to compare calculations, not RNG equivalence.
+It also verifies preflight rejects a later bad channel before writing outputs.
+These checks are not a public-data or retained-output validation.
+
+`uv run python checks/inventory_parity.py` checks the four retained inventories against metadata and replays CLI discovery using temporary empty files. It also verifies the skipped sample’s missing series-1 tiles and complete series-2 fluorescence set without its mask. It never processes these placeholders as TIFFs.
