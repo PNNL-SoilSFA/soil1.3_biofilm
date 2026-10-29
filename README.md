@@ -44,6 +44,26 @@ uv run biofilm-experiment-1.3.2 \
   --data-dir /path/to/unpacked/experiment_1.3.2_data
 ```
 
+Rep7 masks may be stored within each acquisition folder or centrally in
+`Activity_1.3_rep7/Activity_1.3_rep7_masks/`. For the centralized layout, the
+runner pairs each mask with the acquisition folder having the same sample
+and substrate name, matching case-insensitively:
+
+```text
+Activity_1.3_rep7/
+├── Activity_1.3_rep7_masks/
+│   └── 10.14.22_3PM_TP5_Nag_w1SD_BF_stitched_mask.tif
+└── 10.14.22_3PM_TP5_Nag/
+    └── 10.14.22_3PM_TP5_Nag_1_<channel>_s<1..8>.TIF
+```
+
+Rep7 mask names also accept the observed missing `_1` and `stictched`
+spelling; fluorescence tiles still require `_1`. Missing masks, masks with
+no matching acquisition, duplicate masks, and mixed centralized/inline mask
+layouts are rejected. Do not move or rename downloaded inputs. If the data
+parent also contains rep1–rep3, pass `Activity_1.3_rep7` directly to avoid
+the mixed-experiment input check.
+
 By default, each run creates a timestamped child directory beneath
 `./results/experiment_1.3.1/` or `./results/experiment_1.3.2/`. Use
 `--run-id NAME` for a readable child directory or `--output-dir PATH` for an
@@ -74,10 +94,13 @@ and figure products remain unresolved. See the
 [historical product inventory](docs/historical_product_inventory.md).
 
 The rep1/rep7 and rep2/rep3 comparison reports establish filenames and file
-sizes only. TIFF dimensions, z-plane counts, mask dtype/values and pixel
-validity remain unverified for **all four replicates**, not just rep2/rep3.
-The runners check dimensions when executed on real TIFFs; the inventory checks
-do not execute that processing. See the
+sizes only. A separate 2026-10-22 check of the cluster rep7 package passed
+the runner's TIFF header dimension checks for all 30 masks and 720 required
+tiles. Rep1–rep3 header dimensions and all four replicates' pixel validity,
+mask values, and numerical output parity remain unverified. The header check
+did not process fluorescence pixels or audit axis semantics. See the
+[rep7 validation update](docs/reviewer_workflow_parity.md#october-22-rep7-validation)
+and the
 [current evidence matrix and next validation steps](docs/reviewer_workflow_parity.md#evidence-available-as-of-2026-10-15).
 
 
@@ -86,6 +109,7 @@ do not execute that processing. See the
 [`docs/reviewer_workflow_parity.md`](docs/reviewer_workflow_parity.md) maps the historical notebook exports to the runner implementation and records the scope and limitations of the parity claim. The existing synthetic filename/layout checks can be run after `uv sync` without downloading public data:
 
 ```bash
+uv run python checks/layout_discovery.py
 uv run python checks/test_scientific_parity.py
 uv run python checks/test_runner_workflows.py
 ```

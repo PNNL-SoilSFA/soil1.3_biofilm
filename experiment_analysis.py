@@ -55,6 +55,11 @@ MASK_NAME = re.compile(
     r"^(?P<sample_id>.+)_(?P<substrate>Nag|Chito5|Chitin)_1_w1SD_BF_stitched_mask\.tif$",
     re.IGNORECASE,
 )
+REP7_MASK_NAME = re.compile(
+    r"^(?P<sample_id>.+)_(?P<substrate>Nag|Chito5|Chitin)(?:_1)?_w1SD_BF_(?:stitched|stictched)_mask\.tif$",
+    re.IGNORECASE,
+)
+ACQUISITION_DIRECTORY = re.compile(r"^.+_(?:Nag|Chito5|Chitin)$", re.IGNORECASE)
 EXPERIMENT_1_3_2_REPLICATE_NAME = re.compile(r"Activity_1\.3_rep7(?:_.*)?", re.IGNORECASE)
 EXPERIMENT_1_3_1_REPLICATE_NAME = re.compile(r"Activity_1\.3_rep(?P<replicate>[1-3])(?:_.*)?", re.IGNORECASE)
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -131,13 +136,25 @@ def discover_raw_samples(
     discovered = []
     sample_keys = set()
     layouts: set[str] = set()
+    is_rep7 = replicate.lower() == "rep7"
+    mask_pattern = REP7_MASK_NAME if is_rep7 else MASK_NAME
+    acquisition_directories: dict[str, Path] = {}
+    if is_rep7:
+        for path in sorted(data_directory.iterdir()):
+            if path.is_dir() and ACQUISITION_DIRECTORY.fullmatch(path.name):
+                key = path.name.lower()
+                if key in acquisition_directories:
+                    raise BiofilmInputError(f"Ambiguous rep7 acquisition directories: {acquisition_directories[key]} and {path}.")
+                acquisition_directories[key] = path
+    discovered_acquisitions: set[str] = set()
+    central_mask_directory_name = f"{data_directory.name}_masks".lower()
     for mask_file in sorted(data_directory.rglob("*")):
         if not mask_file.is_file():
             continue
         # macOS resource-fork sidecars can accompany the published TIFFs.
         if mask_file.name.startswith("._"):
             continue
-        match = MASK_NAME.match(mask_file.name)
+        match = mask_pattern.match(mask_file.name)
         if not match:
             continue
         sample_id = match["sample_id"]
@@ -145,11 +162,24 @@ def discover_raw_samples(
         acquisition_name = f"{sample_id}_{substrate}"
         if acquisition_name in excluded_acquisition_names:
             continue
-        layouts.add(_sample_layout(mask_file, sample_id=sample_id, substrate=substrate))
+        if (is_rep7 and mask_file.parent.parent == data_directory
+                and mask_file.parent.name.lower() == central_mask_directory_name):
+            tile_directory = acquisition_directories.get(acquisition_name.lower())
+            if tile_directory is None:
+                raise BiofilmInputError(
+                    f"Centralized mask has no matching acquisition directory: {mask_file}. "
+                    f"Expected {data_directory / acquisition_name}."
+                )
+            layouts.add("centralized-mask")
+        else:
+            tile_directory = mask_file.parent
+            layouts.add(_sample_layout(mask_file, sample_id=sample_id, substrate=substrate))
         metadata_key = (replicate, sample_id, substrate)
-        if metadata_key in sample_keys:
+        sample_key = tuple(value.lower() for value in metadata_key)
+        if sample_key in sample_keys:
             raise BiofilmInputError(f"Duplicate mask for {replicate}/{sample_id}_{substrate}: {mask_file}")
-        sample_keys.add(metadata_key)
+        sample_keys.add(sample_key)
+        discovered_acquisitions.add(acquisition_name.lower())
         if metadata is None:
             time_hours, include_without_outlier = float("nan"), True
         else:
@@ -163,7 +193,7 @@ def discover_raw_samples(
         base_name = f"{sample_id}_{substrate}_1"
         file_index = {
             path.name.lower(): path
-            for path in mask_file.parent.iterdir()
+            for path in tile_directory.iterdir()
             if path.is_file() and not path.name.startswith("._")
         }
         channel_tiles = []
@@ -181,6 +211,14 @@ def discover_raw_samples(
         )
     if not discovered:
         raise BiofilmInputError(f"No BF stitched masks were found under {data_directory}.")
+    if is_rep7:
+        missing_masks = sorted(acquisition_directories.keys() - discovered_acquisitions
+                               - {name.lower() for name in excluded_acquisition_names})
+        if missing_masks:
+            raise BiofilmInputError(
+                "No BF stitched mask was found for rep7 acquisition directory/directories: "
+                + ", ".join(missing_masks) + "."
+            )
     if len(layouts) != 1:
         raise BiofilmInputError(
             f"Mixed raw-data layouts found under {data_directory}: {', '.join(sorted(layouts))}."

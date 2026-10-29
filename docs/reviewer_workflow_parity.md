@@ -64,6 +64,26 @@ inventories; historical outputs may exist elsewhere on the cluster.
 
 ## Implementation map
 
+### October 22 rep7 validation
+
+A separate read-only check of the cluster `spatial_interactions/Activity_1.3_rep7`
+package discovered all 30 centralized masks and 720 required fluorescence tile
+paths. `validate_raw_dimensions` passed on all records with the default
+233-pixel horizontal and zero vertical margins. This verifies two-dimensional
+masks, matching three-dimensional tile shapes within each channel, and stitched
+shape compatibility with the masks. It does not establish axis semantics,
+mask dtype/values, decoded pixel validity, or numerical output parity.
+Rep1–rep3 filename discovery with metadata checks returned 18, 18, and 17
+samples after the historical skip; their TIFF headers were not checked here.
+No scientific output products were generated from the cluster data.
+
+The discovery, runner-workflow, scientific-parity, and independent-audit suites
+passed (20 tests total), as did the inventory check. Centralized-mask synthetic
+processing covered both accepted input roots and all three observed filename
+exceptions. The October 15 evidence above remains the dated inventory baseline.
+
+### Historical workflow mapping
+
 | Historical workflow | Runner implementation | Parity evidence |
 | --- | --- | --- |
 | `RawImageProcessing.py`: three channels in `w4SD RFP`, `w3SD GFP`, `w2SD DAPI` order; eight tiles; 4×2 stitch with 233-pixel horizontal overlap; max-z projection | `experiment_analysis.process_raw_experiment`, `_stitch_z_stacks`, `_simple_stitch` | Defaults and channel order are retained. `checks/test_scientific_parity.py` checks the legacy normalization and stitch equations; `checks/test_runner_workflows.py` processes all required tiles through both runners. |
@@ -81,6 +101,7 @@ The tests create their files in temporary directories and delete them automatica
 | --- | --- | --- |
 | 1.3.1 | `Activity_1.3_rep1/Chitin/11.22.21_17/11.22.21_17_Chitin_1_w1SD_BF_stitched_mask.tif` (and equivalent rep2/rep3 files) | Substrate-first discovery, all three replicate runners, raw processing, both spatial branches, random-window output with optional integer seeding, and outputs outside the download. |
 | 1.3.2 | `Activity_1.3_rep7/10.19.22_11AM_TP8_Chitin/10.19.22_11AM_TP8_Chitin_1_w1SD_BF_stitched_mask.tif` | Acquisition-first discovery from either the download root or rep7 itself, raw processing, legacy combined output naming, and outputs outside the download. |
+| 1.3.2, centralized masks | `Activity_1.3_rep7/Activity_1.3_rep7_masks/<sample>_Nag[_1]_w1SD_BF_{stitched,stictched}_mask.tif`, paired with tiles in `Activity_1.3_rep7/<sample>_Nag/` | Both accepted input roots, observed mask-name exceptions, processed arrays and previews, unchanged synthetic inputs, and rejection of incomplete or ambiguous pairings. |
 
 Each synthetic sample includes the mask plus all 24 required raw TIFF files: three channels times eight tiles. The tile dimensions deliberately create a stitched width of 965 pixels, which is sufficient to exercise the 480- and 500-pixel spatial defaults.
 
@@ -89,6 +110,7 @@ Each synthetic sample includes the mask plus all 24 required raw TIFF files: thr
 After `uv sync`, run:
 
 ```bash
+uv run python checks/layout_discovery.py
 uv run python checks/inventory_parity.py
 uv run python checks/parity_audit.py
 uv run python checks/test_scientific_parity.py

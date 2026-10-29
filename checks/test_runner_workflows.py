@@ -188,6 +188,35 @@ class RunnerWorkflowTests(unittest.TestCase):
             self.assertEqual(discover_experiment_1_3_2_replicate(replicate_directory), replicate_directory.resolve())
             self.assertFalse(list(data_directory.rglob("*.pkl")))
 
+    def test_experiment_1_3_2_runner_processes_centralized_mask_variants(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            temporary = Path(temporary_directory)
+            download = temporary / "download"
+            replicate = download / "Activity_1.3_rep7"
+            masks = replicate / "Activity_1.3_rep7_masks"
+            masks.mkdir(parents=True)
+            samples = [
+                ("10.14.22_3PM_TP5", "_w1SD_BF_stitched_mask.tif"),
+                ("10.19.22_9AM_TP8", "_1_w1SD_BF_stictched_mask.tif"),
+                ("10.22.22_10AM_TP9", "_w1SD_BF_stitched_mask.tif"),
+            ]
+            for sample_id, suffix in samples:
+                acquisition = replicate / f"{sample_id}_Nag"
+                _write_synthetic_sample(acquisition, sample_id, "Nag")
+                (acquisition / f"{sample_id}_Nag_1_w1SD_BF_stitched_mask.tif").rename(masks / f"{sample_id}_Nag{suffix}")
+            original_files = {path.relative_to(download): path.read_bytes() for path in download.rglob("*") if path.is_file()}
+            for label, input_root in (("root", download), ("direct", replicate)):
+                output = temporary / f"outputs-centralized-{label}"
+                with patch.object(sys, "argv", ["biofilm-experiment-1.3.2", "--data-dir", str(input_root), "--output-dir", str(output)]):
+                    self.assertEqual(run_experiment_1_3_2.main(), 0)
+                self.assertEqual(len(list(output.glob("*_combined_processed.pkl"))), 3)
+                for sample_id, _ in samples:
+                    base = f"{sample_id}_Nag_1"
+                    self.assertTrue((output / f"{base}_preview.png").is_file())
+                    with (output / f"{base}_combined_processed.pkl").open("rb") as handle:
+                        self.assertEqual(pickle.load(handle).shape, (4, STITCHED_WIDTH, 3))
+            self.assertEqual(original_files, {path.relative_to(download): path.read_bytes() for path in download.rglob("*") if path.is_file()})
+
     def test_mixed_download_roots_are_rejected_before_processing(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

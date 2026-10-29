@@ -22,10 +22,11 @@ uv run python checks/test_scientific_parity.py
 uv run python checks/test_runner_workflows.py
 ```
 
-The first check verifies filename discovery without importing the image stack.
-The second reads the historical notebook exports without executing them, then
-checks metadata, raw-image helper equations, and temporal/spatial equations.
-The third is the end-to-end check: it creates complete synthetic raw samples,
+The discovery check verifies filenames without importing the image stack.
+The independent audit is described below. The scientific-parity check reads
+the historical notebook exports without executing them, then checks metadata,
+raw-image helper equations, and temporal/spatial equations.
+The runner-workflow check creates complete synthetic raw samples,
 runs the actual Experiment 1.3.1 and 1.3.2 runner entry points, and inspects
 their output products.
 
@@ -65,6 +66,16 @@ For Experiment 1.3.2, the same test executes the runner twice: once with
 `<temporary-directory>/download` and once with
 `<temporary-directory>/download/Activity_1.3_rep7`. This exercises both
 accepted `--data-dir` forms.
+
+An additional runner test uses centralized rep7 masks beneath
+`Activity_1.3_rep7/Activity_1.3_rep7_masks/`, including both missing-`_1`
+names and the `stictched` spelling observed in the cluster package. It runs
+both accepted input forms, checks processed pickles and previews, and verifies
+that every synthetic input file remains unchanged. Its outputs are temporary
+`outputs-centralized-root/` and `outputs-centralized-direct/` directories.
+Discovery tests also cover case-insensitive pairing, resource-fork sidecars,
+missing masks or tiles, orphan and duplicate masks, ambiguous acquisition
+names, and mixed centralized/inline layouts.
 
 `layout_discovery.py` creates smaller, empty placeholder files in the same
 two layout conventions and verifies that `._*` sidecars are ignored. `test_scientific_parity.py` creates only a temporary

@@ -13,3 +13,29 @@ These materials provide repository context for Codex and other AI assistants. Th
 ## Maintenance
 
 Keep questions factual and tied to a file, workflow decision, or scientific assumption. Record answers or resolved decisions alongside the question when they become known. Do not place downloaded experimental data, credentials, or data-hosting access details in this directory.
+
+## Rep7 input troubleshooting (2026-10-22)
+
+The inspected cluster package stores all 30 rep7 masks in
+`Activity_1.3_rep7/Activity_1.3_rep7_masks/`, inside the replicate directory
+alongside the acquisition folders. It is not a sibling of the replicate
+directory. All 30 masks pair with acquisitions containing the expected
+24 fluorescence tiles (720 tile paths total).
+The existing `validate_raw_dimensions` check also passed on those 30 masks
+and 720 tiles. Current rep1–rep3 discovery, with metadata validation and the
+historical skip, returned 18, 18, and 17 samples respectively. No real-data
+processing outputs were written; fluorescence pixel payloads were not decoded.
+
+The TP5 (`10.14.22_3PM`) and TP9 (`10.22.22_10AM`) Nag masks omit `_1`;
+the TP8 (`10.19.22_9AM`) Nag mask uses `stictched`. These are literal mask
+filename exceptions supported only for rep7. Tile filenames retain `_1`.
+Discovery must keep the mask path separate from its acquisition tile path,
+reject missing or duplicate masks, and preserve the rep1–rep3 metadata checks.
+Use the direct rep7 directory when its parent also contains rep1–rep3.
+
+The stash review found that output protection, TIFF dimension validation,
+the rep3 historical skip, and the 1.3.1 `run_manifest.json` already existed.
+Keep those implementations and the scientific-parity tests. The stashed
+`run_record.json` is not part of the integrated change; 1.3.2 still has no
+run manifest. Discovery coverage alone does not establish TIFF pixel validity
+or numerical parity with the historical analysis.
