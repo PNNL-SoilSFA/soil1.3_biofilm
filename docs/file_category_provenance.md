@@ -82,3 +82,7 @@ category listed in the latter two sections as a reproducible result. Point a
 runner at a downloaded-data directory only through `--data-dir`; choose a
 separate `--output-dir` for retained results. The tests follow the same rule
 and remove their temporary inputs and outputs on completion.
+
+## Fluorescence stitching and masking outputs
+
+Both reviewer runners read the selected acquisition’s eight raw site TIFFs per fluorescence channel on each run. Each raw results directory contains `stitched/` for RFP, GFP, and DAPI maximum-z mosaics before background correction, and `masks/` for the corresponding background-corrected, masked intensity images. The supplied bright-field habitat mask is an input. Per-channel output names use underscores, for example `masks/<base>_w4SD_RFP_masked.TIF`. Use a fresh run directory when comparing revisions so older files in a reused output directory cannot be mistaken for current products.

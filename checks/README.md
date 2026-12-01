@@ -68,8 +68,7 @@ For Experiment 1.3.2, the same test executes the runner twice: once with
 accepted `--data-dir` forms.
 
 An additional runner test uses centralized rep7 masks beneath
-`Activity_1.3_rep7/Activity_1.3_rep7_masks/`, including both missing-`_1`
-names and the `stictched` spelling observed in the cluster package. It runs
+`Activity_1.3_rep7/Activity_1.3_rep7_masks/`, using the corrected series-1 names for the TP5, TP8, and TP9 Nag acquisitions. It runs
 both accepted input forms, checks processed pickles and previews, and verifies
 that every synthetic input file remains unchanged. Its outputs are temporary
 `outputs-centralized-root/` and `outputs-centralized-direct/` directories.

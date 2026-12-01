@@ -171,6 +171,9 @@ class RunnerWorkflowTests(unittest.TestCase):
             ):
                 self.assertEqual(run_experiment_1_3_2.main(), 0)
 
+            base = f"{sample_id}_Chitin_1_w4SD_RFP"
+            tile = replicate_directory / f"{sample_id}_Chitin" / f"{base}_s1.tif"
+            tifffile.imwrite(tile, np.full((2, 2, TILE_WIDTH), 1234, dtype=np.uint16))
             direct_output_directory = temporary / "outputs-1.3.2-direct"
             with patch.object(
                 sys,
@@ -179,6 +182,9 @@ class RunnerWorkflowTests(unittest.TestCase):
             ):
                 self.assertEqual(run_experiment_1_3_2.main(), 0)
 
+            mosaic = Path("stitched") / f"{base}_stitched.TIF"
+            self.assertNotEqual(tifffile.imread(root_output_directory / mosaic)[0, 0], 1234)
+            self.assertEqual(tifffile.imread(direct_output_directory / mosaic)[0, 0], 1234)
             combined = root_output_directory / f"{sample_id}_Chitin_1_combined_processed.pkl"
             self.assertTrue(combined.is_file())
             self.assertTrue((direct_output_directory / combined.name).is_file())
@@ -188,30 +194,31 @@ class RunnerWorkflowTests(unittest.TestCase):
             self.assertEqual(discover_experiment_1_3_2_replicate(replicate_directory), replicate_directory.resolve())
             self.assertFalse(list(data_directory.rglob("*.pkl")))
 
-    def test_experiment_1_3_2_runner_processes_centralized_mask_variants(self) -> None:
+    def test_experiment_1_3_2_runner_processes_centralized_masks(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             temporary = Path(temporary_directory)
             download = temporary / "download"
             replicate = download / "Activity_1.3_rep7"
             masks = replicate / "Activity_1.3_rep7_masks"
             masks.mkdir(parents=True)
-            samples = [
-                ("10.14.22_3PM_TP5", "_w1SD_BF_stitched_mask.tif"),
-                ("10.19.22_9AM_TP8", "_1_w1SD_BF_stictched_mask.tif"),
-                ("10.22.22_10AM_TP9", "_w1SD_BF_stitched_mask.tif"),
-            ]
-            for sample_id, suffix in samples:
+            samples = ("10.14.22_3PM_TP5", "10.19.22_9AM_TP8", "10.22.22_10AM_TP9")
+            for sample_id in samples:
                 acquisition = replicate / f"{sample_id}_Nag"
                 _write_synthetic_sample(acquisition, sample_id, "Nag")
-                (acquisition / f"{sample_id}_Nag_1_w1SD_BF_stitched_mask.tif").rename(masks / f"{sample_id}_Nag{suffix}")
+                mask = acquisition / f"{sample_id}_Nag_1_w1SD_BF_stitched_mask.tif"
+                mask.rename(masks / mask.name)
             original_files = {path.relative_to(download): path.read_bytes() for path in download.rglob("*") if path.is_file()}
             for label, input_root in (("root", download), ("direct", replicate)):
                 output = temporary / f"outputs-centralized-{label}"
                 with patch.object(sys, "argv", ["biofilm-experiment-1.3.2", "--data-dir", str(input_root), "--output-dir", str(output)]):
                     self.assertEqual(run_experiment_1_3_2.main(), 0)
                 self.assertEqual(len(list(output.glob("*_combined_processed.pkl"))), 3)
-                for sample_id, _ in samples:
+                for sample_id in samples:
                     base = f"{sample_id}_Nag_1"
+                    for channel in ("w4SD_RFP", "w3SD_GFP", "w2SD_DAPI"):
+                        for directory, suffix in (("stitched", "stitched"), ("masks", "masked")):
+                            product = output / directory / f"{base}_{channel}_{suffix}.TIF"
+                            self.assertEqual(tifffile.imread(product).shape, (4, STITCHED_WIDTH))
                     self.assertTrue((output / f"{base}_preview.png").is_file())
                     with (output / f"{base}_combined_processed.pkl").open("rb") as handle:
                         self.assertEqual(pickle.load(handle).shape, (4, STITCHED_WIDTH, 3))

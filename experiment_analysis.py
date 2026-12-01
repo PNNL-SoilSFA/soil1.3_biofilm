@@ -55,10 +55,6 @@ MASK_NAME = re.compile(
     r"^(?P<sample_id>.+)_(?P<substrate>Nag|Chito5|Chitin)_1_w1SD_BF_stitched_mask\.tif$",
     re.IGNORECASE,
 )
-REP7_MASK_NAME = re.compile(
-    r"^(?P<sample_id>.+)_(?P<substrate>Nag|Chito5|Chitin)(?:_1)?_w1SD_BF_(?:stitched|stictched)_mask\.tif$",
-    re.IGNORECASE,
-)
 ACQUISITION_DIRECTORY = re.compile(r"^.+_(?:Nag|Chito5|Chitin)$", re.IGNORECASE)
 EXPERIMENT_1_3_2_REPLICATE_NAME = re.compile(r"Activity_1\.3_rep7(?:_.*)?", re.IGNORECASE)
 EXPERIMENT_1_3_1_REPLICATE_NAME = re.compile(r"Activity_1\.3_rep(?P<replicate>[1-3])(?:_.*)?", re.IGNORECASE)
@@ -137,7 +133,6 @@ def discover_raw_samples(
     sample_keys = set()
     layouts: set[str] = set()
     is_rep7 = replicate.lower() == "rep7"
-    mask_pattern = REP7_MASK_NAME if is_rep7 else MASK_NAME
     acquisition_directories: dict[str, Path] = {}
     if is_rep7:
         for path in sorted(data_directory.iterdir()):
@@ -154,7 +149,7 @@ def discover_raw_samples(
         # macOS resource-fork sidecars can accompany the published TIFFs.
         if mask_file.name.startswith("._"):
             continue
-        match = mask_pattern.match(mask_file.name)
+        match = MASK_NAME.fullmatch(mask_file.name)
         if not match:
             continue
         sample_id = match["sample_id"]
@@ -370,8 +365,7 @@ def process_raw_experiment(
 ) -> list[SampleRecord]:
     """Execute the non-interactive core of ``RawImageProcessing.py``.
 
-    Results use the legacy processed-image filenames; the input data is found
-    directly from the published download's TIFF names.
+    Read the supplied mask and raw site TIFFs for each invocation.
     """
     if len(rolling_ball_sizes) != 3 or len(minimum_thresholds) != 3:
         raise BiofilmInputError("Exactly three per-channel background and threshold settings are required.")
@@ -386,6 +380,10 @@ def process_raw_experiment(
     output_directory = output_directory.expanduser().resolve()
     validate_output_location(output_directory, raw_directory)
     output_directory.mkdir(parents=True, exist_ok=True)
+    stitched_directory = output_directory / "stitched"
+    masks_directory = output_directory / "masks"
+    stitched_directory.mkdir(exist_ok=True)
+    masks_directory.mkdir(exist_ok=True)
     processed_records: list[SampleRecord] = []
     total_records = len(raw_records)
     for record_index, (record, rfp_tiles, gfp_tiles, dapi_tiles) in enumerate(raw_records, start=1):
@@ -410,10 +408,12 @@ def process_raw_experiment(
             filtered = _filter(masked, minimum_threshold=minimum_thresholds[channel_index])
             normalized = _normalize(filtered)
             sharp = np.where(normalized > int(normalized.max() * sharpening_threshold), normalized.max(), 0).astype(np.uint16)
-            tifffile.imwrite(output_directory / f"{base_name}_{channel_name}_masked.TIF", masked)
-            tifffile.imwrite(output_directory / f"{base_name}_{channel_name}_processed.TIF", normalized)
-            tifffile.imwrite(output_directory / f"{base_name}_{channel_name}_sharp.TIF", sharp)
-            np.savetxt(output_directory / f"{base_name}_{channel_name}_processed.csv", normalized, delimiter=",")
+            channel_base = f"{base_name}_{channel_name.replace(' ', '_')}"
+            tifffile.imwrite(stitched_directory / f"{channel_base}_stitched.TIF", projected)
+            tifffile.imwrite(masks_directory / f"{channel_base}_masked.TIF", masked)
+            tifffile.imwrite(output_directory / f"{channel_base}_processed.TIF", normalized)
+            tifffile.imwrite(output_directory / f"{channel_base}_sharp.TIF", sharp)
+            np.savetxt(output_directory / f"{channel_base}_processed.csv", normalized, delimiter=",")
             channels.append(normalized)
             sharp_channels.append(sharp)
         combined = np.stack(channels, axis=-1)

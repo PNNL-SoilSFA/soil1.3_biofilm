@@ -52,13 +52,12 @@ and substrate name, matching case-insensitively:
 ```text
 Activity_1.3_rep7/
 ├── Activity_1.3_rep7_masks/
-│   └── 10.14.22_3PM_TP5_Nag_w1SD_BF_stitched_mask.tif
+│   └── 10.14.22_3PM_TP5_Nag_1_w1SD_BF_stitched_mask.tif
 └── 10.14.22_3PM_TP5_Nag/
     └── 10.14.22_3PM_TP5_Nag_1_<channel>_s<1..8>.TIF
 ```
 
-Rep7 mask names also accept the observed missing `_1` and `stictched`
-spelling; fluorescence tiles still require `_1`. Missing masks, masks with
+Rep7 masks use the series-1 suffix `_1_w1SD_BF_stitched_mask.tif`. Missing masks, masks with
 no matching acquisition, duplicate masks, and mixed centralized/inline mask
 layouts are rejected. Do not move or rename downloaded inputs. If the data
 parent also contains rep1–rep3, pass `Activity_1.3_rep7` directly to avoid
@@ -165,3 +164,7 @@ refused, preserving previous inventories. This inventories names and sizes;
 it does not inspect TIFF pixels, dimensions or dtypes.
 
 The [October 15 inventory validation](ai/activity_replicate_comparison/validation_2026-10-15.md) confirms discovery coverage and the missing series-1 tiles in the skipped rep3 sample. TIFF contents and numerical parity remain unverified.
+
+## Fluorescence stitching and masking outputs
+
+Both reviewer runners read the selected acquisition’s eight raw site TIFFs per fluorescence channel on each run. Each raw results directory contains `stitched/` for RFP, GFP, and DAPI maximum-z mosaics before background correction, and `masks/` for the corresponding background-corrected, masked intensity images. The supplied bright-field habitat mask is an input. Per-channel output names use underscores, for example `masks/<base>_w4SD_RFP_masked.TIF`. Use a fresh run directory when comparing revisions so older files in a reused output directory cannot be mistaken for current products.

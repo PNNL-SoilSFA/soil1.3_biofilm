@@ -101,7 +101,7 @@ The tests create their files in temporary directories and delete them automatica
 | --- | --- | --- |
 | 1.3.1 | `Activity_1.3_rep1/Chitin/11.22.21_17/11.22.21_17_Chitin_1_w1SD_BF_stitched_mask.tif` (and equivalent rep2/rep3 files) | Substrate-first discovery, all three replicate runners, raw processing, both spatial branches, random-window output with optional integer seeding, and outputs outside the download. |
 | 1.3.2 | `Activity_1.3_rep7/10.19.22_11AM_TP8_Chitin/10.19.22_11AM_TP8_Chitin_1_w1SD_BF_stitched_mask.tif` | Acquisition-first discovery from either the download root or rep7 itself, raw processing, legacy combined output naming, and outputs outside the download. |
-| 1.3.2, centralized masks | `Activity_1.3_rep7/Activity_1.3_rep7_masks/<sample>_Nag[_1]_w1SD_BF_{stitched,stictched}_mask.tif`, paired with tiles in `Activity_1.3_rep7/<sample>_Nag/` | Both accepted input roots, observed mask-name exceptions, processed arrays and previews, unchanged synthetic inputs, and rejection of incomplete or ambiguous pairings. |
+| 1.3.2, centralized masks | `Activity_1.3_rep7/Activity_1.3_rep7_masks/<sample>_Nag_1_w1SD_BF_stitched_mask.tif`, paired with tiles in `Activity_1.3_rep7/<sample>_Nag/` | Both accepted input roots, corrected series-1 mask names, processed arrays and previews, unchanged synthetic inputs, and rejection of incomplete or ambiguous pairings. |
 
 Each synthetic sample includes the mask plus all 24 required raw TIFF files: three channels times eight tiles. The tile dimensions deliberately create a stitched width of 965 pixels, which is sufficient to exercise the 480- and 500-pixel spatial defaults.
 
